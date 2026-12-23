@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Greedy Orbit (Drag)</title>
+<meta name="claude:search" content="Greedy Orbit is a one-finger arcade game. You drag to collect coins that circle around you and make you wider, then carry them to the bank to score while dodging red balls. It is a push-your-luck dodging game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f3efff;--ink:#25164a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#170d2e;--ink:#f3efff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#170d2e;--ink:#f3efff;color-scheme:dark}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;min-height:100%;touch-action:none;padding:8px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif;text-align:center}
+canvas{display:block;margin:auto;width:min(100%,360px,calc((100vh - 130px)*.75));border-radius:16px;touch-action:none}
+#pad{width:120px;height:120px;margin:8px auto;border-radius:50%;border:2px solid var(--ink);position:relative;touch-action:none;user-select:none}#knob{position:absolute;left:34px;top:34px;width:48px;height:48px;border-radius:50%;background:var(--ink);pointer-events:none}button{font:inherit;background:none;color:var(--ink);border:1px solid var(--ink);border-radius:99px}</style></head><body>
+<canvas id="c" tabindex="0" aria-label="Greedy Orbit game"></canvas>
+<p><button id="mute">🔊</button> <label>Sensitivity <input id="sens" type="range" min="0.8" max="2.2" step="0.1" value="1.3"></label></p>
+<script>
+const cv=document.getElementById('c'),x=cv.getContext('2d'),W=360,H=480,BANK={x:180,y:444};
+const k=Math.min(devicePixelRatio||1,3);cv.width=W*k;cv.height=H*k;x.scale(k,k);
+let best=0;try{best=+localStorage.getItem('orbit')||0}catch(e){}
+let fx=[],trail=[],sens=1.3;
+try{sens=+localStorage.getItem('orbitSens')||1.3}catch(e){}
+const sl=document.getElementById('sens');sl.value=sens;sl.oninput=()=>{sens=+sl.value;try{localStorage.setItem('orbitSens',sens)}catch(e){}};
+function burst(q,c,n){for(let i=0;i<n;i++)fx.push({x:q.x,y:q.y,vx:rand(-3,3),vy:rand(-3,3),l:30,c})}
+let jx=0,jy=0,vx=0,vy=0,ac=null,muted=false,pid=null;
+function unlock(){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){}}
+['pointerdown','pointerup','keydown'].forEach(n=>addEventListener(n,unlock));
+function beep(f,d=.1,type='sine',to=f,when=0){if(!ac||muted)return;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime+when;o.type=type;o.frequency.setValueAtTime(f,n);o.frequency.exponentialRampToValueAtTime(to,n+d);g.gain.setValueAtTime(.12,n);g.gain.exponentialRampToValueAtTime(.001,n+d);o.connect(g).connect(ac.destination);o.start(n);o.stop(n+d)}
+let state,p,tx,ty,coins,balls,carry,score,lives,t,safe,overAt=0,last=null;
+const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function coin(){let c;do c={x:rand(20,340),y:rand(50,370)};while(dist(c,p)<90);return c}
+function ball(){return{x:p.x<180?rand(220,340):rand(20,140),y:60,vx:rand(.8,1.5)*(Math.random()<.5?-1:1),vy:rand(.8,1.5),age:0}}
+function reset(){p={x:180,y:300};tx=180;ty=300;coins=[1,2,3,4,5].map(coin);balls=[ball(),ball(),ball()];carry=score=t=0;lives=3;safe=90;fx=[];trail=[];state='play'}
+const orbit=()=>Array.from({length:carry},(_,i)=>{const a=t/25+i*2*Math.PI/carry,r=18+carry*2;return{x:p.x+r*Math.cos(a),y:p.y+r*Math.sin(a)}});
+function step(){if(state!=='play')return;t++;if(safe)safe--;
+p.ox=p.x;p.oy=p.y;const f=.3-carry*.007;vx+=(jx-vx)*.4;vy+=(jy-vy)*.4;
+if(jx||jy){const sp=sens*3.5*(1-carry*.015)/f;tx=clamp(p.x+vx*sp,10,350);ty=clamp(p.y+vy*sp,10,470)}
+let mx=(tx-p.x)*f,my=(ty-p.y)*f;const c=Math.min(1,9/(Math.hypot(mx,my)||1));p.x+=mx*c;p.y+=my*c;
+trail.push({x:p.x,y:p.y});if(trail.length>14)trail.shift();
+fx=fx.filter(q=>--q.l>0);for(const q of fx){q.x+=q.vx;q.y+=q.vy;q.vx*=.92;q.vy*=.92}
+coins.forEach((c,i)=>{if(carry<20&&dist(c,p)<19){carry++;beep(500+carry*45,.09,'triangle',900+carry*45);burst(c,'#ffd23f',8);coins[i]=coin()}});
+if(carry&&dist(p,BANK)<36){const won=carry*(carry+1)/2;score+=won;[523,659,784].forEach((n,i)=>beep(n,.18,'triangle',n,i*.09));burst(BANK,'#5ef2c2',24);fx.push({x:180,y:405,vx:0,vy:-1,l:60,c:'#fff',s:'+'+won});carry=0;if(score>best){best=score;try{localStorage.setItem('orbit',best)}catch(e){}}}
+if(t%600==0&&balls.length<12)balls.push(ball());
+const s=1+Math.min(.8,t/7200);
+for(const b of balls){b.ox=b.x;b.oy=b.y;if(++b.age<60)continue;b.x+=b.vx*s;b.y+=b.vy*s;if(b.x<9||b.x>351){b.vx*=-1;b.x=clamp(b.x,9,351)}if(b.y<9||b.y>471){b.vy*=-1;b.y=clamp(b.y,9,471)}}
+const body=[p,...orbit()];
+if(!safe&&balls.some(b=>b.age>=60&&body.some((q,i)=>dist(b,q)<(i?15:19)))){burst(p,'#ff5d6c',30);beep(220,.4,'sawtooth',50);lives--;carry=0;safe=90;if(!lives){state='over';overAt=Date.now()}}}
+function dot(q,r,c,glow){x.fillStyle=c;const a=x.globalAlpha;if(glow){x.globalAlpha=a*.2;x.beginPath();x.arc(q.x,q.y,r*1.9,0,7);x.fill();x.globalAlpha=a}x.beginPath();x.arc(q.x,q.y,r,0,7);x.fill()}
+function text(s,y,n=16,px=180){x.fillStyle='#fff';x.font=`600 ${n}px system-ui,sans-serif`;x.textAlign='center';x.fillText(s,px,y)}
+const sky=x.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#120b3a');sky.addColorStop(.6,'#3a1a6e');sky.addColorStop(1,'#7a2f74');
+const coinDot=(q,r)=>{dot(q,r,'#ffd23f',1);dot({x:q.x-r*.3,y:q.y-r*.3},r*.3,'#fff8d0')};
+function draw(al=1){const now=performance.now()/1000,L=o=>({x:(o.ox??o.x)+(o.x-(o.ox??o.x))*al,y:(o.oy??o.y)+(o.y-(o.oy??o.y))*al});
+x.fillStyle=sky;x.fillRect(0,0,W,H);
+for(let i=0;i<45;i++){x.globalAlpha=.25+.25*Math.sin(now*2+i);dot({x:i*97%360,y:i*53%480},1+i%3*.4,'#fff')}
+x.globalAlpha=1;dot(BANK,34+Math.sin(now*3)*2,'#23a57a',1);text('BANK',449);
+coins.forEach((c,i)=>coinDot({x:c.x,y:c.y+Math.sin(now*4+i)*2},8));
+balls.forEach(b=>{const q=L(b);x.globalAlpha=b.age<60?.35:1;dot(q,9,'#ff5d6c',1);dot({x:q.x-3,y:q.y-3},2.5,'#ffd0d5')});
+trail.forEach((q,i)=>{x.globalAlpha=i/40;dot(q,i*.6,'#7ee8ff')});x.globalAlpha=1;
+const h=L(p),dx=h.x-p.x,dy=h.y-p.y;
+if(carry){x.strokeStyle='#ffd23f55';x.beginPath();x.arc(h.x,h.y,18+carry*2,0,7);x.stroke()}
+if(!safe||safe%10<5){dot(h,10,'#7ee8ff',1);const ex=clamp((tx-p.x)/15,-2,2),ey=clamp((ty-p.y)/15,-2,2);for(const s of[-4,4])dot({x:h.x+s+ex,y:h.y-2+ey},2,'#120b3a')}
+orbit().forEach(q=>coinDot({x:q.x+dx,y:q.y+dy},6));
+fx.forEach(q=>{x.globalAlpha=Math.min(1,q.l/30);q.s?text(q.s,q.y,26,q.x):dot(q,2.5,q.c)});x.globalAlpha=1;
+text(`Score ${score}`,26,18,60);text(`Best ${best}`,26,14);text('♥'.repeat(lives),26,20,320);
+if(carry)text(`Bank now: +${carry*(carry+1)/2}`,50);
+if(state!=='play'){x.fillStyle='#140828d9';x.fillRect(0,0,W,H);
+if(state==='over'){text('Caught!',190,34);text(`Score ${score} · Best ${best}`,236,20);text('Tap to try again',300,20)}
+else{text('Greedy Orbit',160,34);['Grab coins. They circle around you.','Take them to the BANK to score.','Carry more at once for far more points.','A red hit drops what you carry.'].forEach((l,i)=>text(l,215+i*26,15));text('Tap to play',360,22)}}}
+function start(){if(state==='ready'||state==='over'&&Date.now()-overAt>600)reset()}
+addEventListener('pointerdown',e=>{if(e.target.closest('input,button,label'))return;last=e;start()});
+addEventListener('pointermove',e=>{if(!last||e.pointerId!==last.pointerId)return;const m=sens*W/cv.clientWidth;tx=clamp(tx+(e.clientX-last.clientX)*m,10,350);ty=clamp(ty+(e.clientY-last.clientY)*m,10,470);last=e});
+addEventListener('pointerup',()=>last=null);addEventListener('pointercancel',()=>last=null);
+document.getElementById('mute').onclick=e=>{muted=!muted;e.target.textContent=muted?'🔇':'🔊'};
+onkeydown=e=>{const a={ArrowLeft:[-40,0],ArrowRight:[40,0],ArrowUp:[0,-40],ArrowDown:[0,40]}[e.key];if(a){e.preventDefault();tx=clamp(tx+a[0],10,350);ty=clamp(ty+a[1],10,470)}else if(e.key===' '||e.key==='Enter'){e.preventDefault();start()}};
+reset();state='ready';
+let prev=performance.now(),acc=0;
+(function loop(now=prev){acc+=Math.min(100,now-prev);prev=now;while(acc>=16.66){step();acc-=16.66}draw(state==='play'?acc/16.66:1);requestAnimationFrame(loop)})();
+</script></body></html>
